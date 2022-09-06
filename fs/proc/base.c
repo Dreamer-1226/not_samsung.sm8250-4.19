@@ -2510,6 +2510,10 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 		}
 		for (i = 0, vma = mm->mmap, pos = 2; vma;
 			vma = vma->vm_next) {
+		i = 0;
+		pos = 2;
+		vma_iter_init(&vmi, mm, 0);
+		for_each_vma(vmi, vma) {
 			if (!vma->vm_file)
 				continue;
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
