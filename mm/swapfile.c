@@ -1980,6 +1980,7 @@ static int unuse_mm(struct mm_struct *mm,
 {
 	struct vm_area_struct *vma;
 	int ret = 0;
+	VMA_ITERATOR(vmi, mm, 0);
 
 	if (!mmap_read_trylock(mm)) {
 		/*
@@ -1992,7 +1993,7 @@ static int unuse_mm(struct mm_struct *mm,
 		mmap_read_lock(mm);
 		lock_page(page);
 	}
-	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+	for_each_vma(vmi, vma) {
 		if (vma->anon_vma && (ret = unuse_vma(vma, entry, page)))
 			break;
 		cond_resched();
