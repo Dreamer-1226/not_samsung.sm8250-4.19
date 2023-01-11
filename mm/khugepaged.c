@@ -1305,7 +1305,7 @@ static void retract_page_tables(struct address_space *mapping, pgoff_t pgoff)
 		 */
 		if (mmap_write_trylock(mm)) {
 			/* trylock for the same lock inversion as above */
-			if (vma_try_start_write(vma) &&
+			if (vma_try_start_write(vma) && !vma->anon_vma &&
 			    !khugepaged_test_exit(mm)) {
 				spinlock_t *ptl;
 				unsigned long end = addr + HPAGE_PMD_SIZE;
