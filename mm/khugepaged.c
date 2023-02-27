@@ -1041,6 +1041,7 @@ static void collapse_huge_page(struct mm_struct *mm,
 	if (mm_find_pmd(mm, address) != pmd)
 		goto out;
 
+	vma_start_write(vma);
 	anon_vma_lock_write(vma->anon_vma);
 
 	pte = pte_offset_map(pmd, address);
@@ -1303,7 +1304,9 @@ static void retract_page_tables(struct address_space *mapping, pgoff_t pgoff)
 		 * the system too much.
 		 */
 		if (mmap_write_trylock(mm)) {
-			if (!khugepaged_test_exit(mm)) {
+			/* trylock for the same lock inversion as above */
+			if (vma_try_start_write(vma) &&
+			    !khugepaged_test_exit(mm)) {
 				spinlock_t *ptl;
 				unsigned long end = addr + HPAGE_PMD_SIZE;
 
@@ -1316,11 +1319,10 @@ static void retract_page_tables(struct address_space *mapping, pgoff_t pgoff)
 				 * mmap_sem in read mode.
 				 */
 				if (vma->anon_vma) {
-					up_write(&mm->mmap_lock);
+					mmap_write_unlock(mm);
 					continue;
 				}
-				mmu_notifier_invalidate_range_start(mm, addr,
-								    end);
+				mmu_notifier_invalidate_range_start(mm, addr, end);
 				ptl = pmd_lock(mm, pmd);
 				/* assume page table is clear */
 				_pmd = pmdp_collapse_flush(vma, addr, pmd);
