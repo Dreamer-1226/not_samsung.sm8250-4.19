@@ -1061,6 +1061,7 @@ int copy_page_range(struct mm_struct *dst_mm, struct mm_struct *src_mm,
 		mmu_notifier_range_init(&range, MMU_NOTIFY_UNMAP, 0, vma,
 					src_mm, addr, end);
 		mmu_notifier_invalidate_range_start(&range);
+		vma_assert_write_locked(vma);
 	}
 
 	ret = 0;
