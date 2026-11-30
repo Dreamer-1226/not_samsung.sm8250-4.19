@@ -2653,7 +2653,7 @@ do_mas_align_munmap(struct ma_state *mas, struct vm_area_struct *vma,
 	int error = -ENOMEM;
 	MA_STATE(mas_detach, &mt_detach, 0, 0);
 	mt_init_flags(&mt_detach, MT_FLAGS_LOCK_EXTERN);
-	mt_set_external_lock(&mt_detach, &mm->mmap_lock);
+	mt_set_external_lock(&mt_detach, &mm->mmap_sem);
 
 	if (mas_preallocate(mas, vma, GFP_KERNEL))
 		return -ENOMEM;
@@ -3288,7 +3288,6 @@ void exit_mmap(struct mm_struct *mm)
 
 	BUG_ON(count != mm->map_count);
 
-	trace_exit_mmap(mm);
 	__mt_destroy(&mm->mm_mt);
 	mmap_write_unlock(mm);
 	vm_unacct_memory(nr_accounted);
