@@ -10,10 +10,6 @@
 
 #include "sched.h"
 
-#include <linux/sched/cpufreq.h>
-#include <linux/tick.h>
-#include <trace/events/power.h>
-
 #define IOWAIT_BOOST_MIN	(SCHED_CAPACITY_SCALE / 8)
 
 DEFINE_PER_CPU_READ_MOSTLY(unsigned long, response_time_mult);
@@ -105,8 +101,13 @@ static inline bool sugov_hold_freq(struct sugov_cpu *sg_cpu)
 
 static void sugov_update_rate_limit_us(struct sugov_policy *sg_policy)
 {
-        sg_policy->freq_update_delay_ns =
-                (s64)sg_policy->tunables->rate_limit_us * NSEC_PER_USEC;
+	/*
+	 * Cast rate_limit_us before multiplication to force 64-bit arithmetic.
+	 * Otherwise, on 32-bit platforms, both operands are converted to
+	 * 32-bit unsigned long and the multiplication may overflow.
+	 */
+	sg_policy->freq_update_delay_ns =
+		(s64)sg_policy->tunables->rate_limit_us * NSEC_PER_USEC;
 }
 
 static bool sugov_should_rate_limit(struct sugov_policy *sg_policy, u64 time)
@@ -177,9 +178,7 @@ sugov_apply_response_time(unsigned long util, int cpu)
 
 	mult = per_cpu(response_time_mult, cpu) * util;
 
-	return min_t(unsigned long,
-		     mult >> SCHED_CAPACITY_SHIFT,
-		     SCHED_CAPACITY_SCALE);
+	return mult >> SCHED_CAPACITY_SHIFT;
 }
 
 static bool sugov_should_update_freq(struct sugov_policy *sg_policy, u64 time)
@@ -418,7 +417,7 @@ static inline unsigned long sugov_apply_dvfs_headroom(unsigned long util, int cp
 	 *
 	 * Derived from accumulate_sum() and approximate_util_avg() in pelt.c.
 	 */
-	cap = capacity_orig_of(cpu);
+	cap = arch_scale_cpu_capacity(cpu);
 	growth = mult_frac(h_max, cap, SCHED_CAPACITY_SCALE);
 	decay = h_max + util - approx;
 

@@ -322,7 +322,7 @@ int verity_handle_err_hex_debug(struct dm_verity *v, enum verity_block_type type
 
     panic("dmv corrupt");
 
-    if (ce + 1 == DM_VERITY_MAX_CORRUPTED_ERRS)
+    if (ce +1 == DM_VERITY_MAX_CORRUPTED_ERRS)
         DMERR("%s: reached maximum errors", v->data_dev->name);
 
     snprintf(verity_env, DM_VERITY_ENV_LENGTH, "%s=%d,%llu",

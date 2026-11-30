@@ -86,7 +86,8 @@ static int z_erofs_lz4_prepare_destpages(struct z_erofs_decompress_req *rq,
 		if (test_bit(j, bounced)) {
 			DBG_BUGON(i < lz4_max_distance_pages);
 			DBG_BUGON(top >= lz4_max_distance_pages);
-			availables[top++] = rq->out[i - lz4_max_distance_pages];
+			availables[top++] =
+				rq->out[i - lz4_max_distance_pages];
 		}
 
 		if (page) {
@@ -105,6 +106,7 @@ static int z_erofs_lz4_prepare_destpages(struct z_erofs_decompress_req *rq,
 			kaddr = NULL;
 			continue;
 		}
+
 		kaddr = NULL;
 		__set_bit(j, bounced);
 
@@ -116,13 +118,18 @@ static int z_erofs_lz4_prepare_destpages(struct z_erofs_decompress_req *rq,
 			 * the allocation must not fail. As such, loop with
 			 * GFP_NOWAIT until the allocation succeeds.
 			 */
-			victim = __erofs_allocpage(pagepool, rq->gfp, true);
-			if (!victim)
-				return -ENOMEM;
-			set_page_private(victim, Z_EROFS_SHORTLIVED_PAGE);
+			while (!(victim = erofs_allocpage(pagepool,
+							  GFP_NOWAIT |
+							  __GFP_NOWARN)))
+				;
+
+			set_page_private(victim,
+					 Z_EROFS_SHORTLIVED_PAGE);
 		}
+
 		rq->out[i] = victim;
 	}
+
 	return kaddr ? 1 : 0;
 }
 

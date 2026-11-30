@@ -83,8 +83,6 @@ static u32 __accumulate_pelt_segments(u64 periods, u32 d1, u32 d3)
 	return c1 + c2 + c3;
 }
 
-#define cap_scale(v, s) ((v)*(s) >> SCHED_CAPACITY_SHIFT)
-
 /*
  * Accumulate the three separate parts of the sum; d1 the remainder
  * of the last (incomplete) period, d2 the span of full periods and d3
@@ -112,7 +110,10 @@ accumulate_sum(u64 delta, struct sched_avg *sa,
 {
 	u32 contrib = (u32)delta; /* p == 0 -> delta < 1024 */
 	u64 periods;
+<<<<<<< HEAD
 	u64 divider;
+=======
+>>>>>>> aosp/vanadium
 
 	delta += sa->period_contrib;
 	periods = delta / 1024; /* A period is 1024us (~1ms) */
@@ -124,6 +125,7 @@ accumulate_sum(u64 delta, struct sched_avg *sa,
 		sa->load_sum = decay_load(sa->load_sum, periods);
 		sa->runnable_sum =
 			decay_load(sa->runnable_sum, periods);
+<<<<<<< HEAD
 		sa->util_sum = decay_load((u64)sa->util_sum, periods);
 
 		/*
@@ -135,26 +137,37 @@ accumulate_sum(u64 delta, struct sched_avg *sa,
 			contrib = __accumulate_pelt_segments(periods,
 						1024 - sa->period_contrib,
 						delta);
+=======
+		sa->util_sum = decay_load((u64)(sa->util_sum), periods);
+
+		/*
+		 * Step 2
+		 */
+		delta %= 1024;
+		if (load) {
+			/*
+			 * This relies on the:
+			 *
+			 * if (!load)
+			 *	runnable = running = 0;
+			 *
+			 * clause from ___update_load_sum(); this results in
+			 * the below usage of @contrib to dissapear entirely,
+			 * so no point in calculating it.
+			 */
+			contrib = __accumulate_pelt_segments(periods,
+					1024 - sa->period_contrib, delta);
+>>>>>>> aosp/vanadium
 		}
 	}
 	sa->period_contrib = delta;
-	divider = LOAD_AVG_MAX - 1024 + sa->period_contrib;
 
-	if (load) {
+	if (load)
 		sa->load_sum += load * contrib;
-		sa->load_sum = min_t(u64, sa->load_sum, divider * load);
-	}
-
-	if (runnable) {
+	if (runnable)
 		sa->runnable_sum += runnable * contrib << SCHED_CAPACITY_SHIFT;
-		sa->runnable_sum = min_t(u64, sa->runnable_sum,
-					 divider * runnable << SCHED_CAPACITY_SHIFT);
-	}
-
-	if (running) {
+	if (running)
 		sa->util_sum += contrib << SCHED_CAPACITY_SHIFT;
-		sa->util_sum = min_t(u64, sa->util_sum, divider << SCHED_CAPACITY_SHIFT);
-	}
 
 	return periods;
 }

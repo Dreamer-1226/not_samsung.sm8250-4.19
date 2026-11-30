@@ -462,12 +462,10 @@ struct page *__cma_alloc(struct cma *cma, unsigned long count,
 
 	if (WARN_ON_ONCE((gfp_mask & GFP_KERNEL) == 0 ||
 		(gfp_mask & ~(GFP_KERNEL|__GFP_NOWARN|__GFP_NORETRY)) != 0))
-		return NULL;
-	if (!cma || !cma->count || !cma->bitmap)
 		goto out;
 
 	if (!cma || !cma->count || !cma->bitmap)
-		return NULL;
+		goto out;
 
 	pr_debug("%s(cma %p, count %lu, align %d)\n", __func__, (void *)cma,
 		 count, align);

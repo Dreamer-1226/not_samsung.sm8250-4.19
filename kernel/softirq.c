@@ -264,7 +264,7 @@ static inline void lockdep_softirq_end(bool in_hardirq) { }
 	deferred;					\
 })
 
-asmlinkage __visible void __softirq_entry __do_softirq(void)
+static void handle_softirqs(bool ksirqd)
 {
 	unsigned long end = jiffies + MAX_SOFTIRQ_TIME;
 	unsigned long old_flags = current->flags;
@@ -325,7 +325,7 @@ restart:
 	}
 
         __this_cpu_write(active_softirqs, 0);
-	if (__this_cpu_read(ksoftirqd) == current)
+	if (ksirqd)
 		rcu_softirq_qs();
 	local_irq_disable();
 
@@ -345,6 +345,11 @@ restart:
 	__local_bh_enable(SOFTIRQ_OFFSET);
 	WARN_ON_ONCE(in_interrupt());
 	current_restore_flags(old_flags, PF_MEMALLOC);
+}
+
+asmlinkage __visible void __softirq_entry __do_softirq(void)
+{
+	handle_softirqs(false);
 }
 
 asmlinkage __visible void do_softirq(void)
@@ -389,7 +394,7 @@ static inline void invoke_softirq(void)
 	if (should_defer_to_ksoftirqd(local_softirq_pending()))
 		return;
 
-	if (!force_irqthreads) {
+	if (!force_irqthreads || !__this_cpu_read(ksoftirqd)) {
 #ifdef CONFIG_HAVE_IRQ_EXIT_ON_IRQ_STACK
 		/*
 		 * We can safely execute softirq on the current stack if
@@ -683,7 +688,7 @@ static void run_ksoftirqd(unsigned int cpu)
 		 * We can safely run softirq on inline stack, as we are not deep
 		 * in the task stack here.
 		 */
-		__do_softirq();
+		handle_softirqs(true);
 		local_irq_enable();
 		cond_resched();
 		return;

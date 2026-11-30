@@ -196,8 +196,8 @@ sd_parent_degenerate(struct sched_domain *sd, struct sched_domain *parent)
 #ifdef CONFIG_ENERGY_MODEL
 DEFINE_STATIC_KEY_FALSE(sched_energy_present);
 unsigned int sysctl_sched_energy_aware = 1;
-DEFINE_MUTEX(sched_energy_mutex);
-bool sched_energy_update;
+static DEFINE_MUTEX(sched_energy_mutex);
+static bool sched_energy_update;
 
 void rebuild_sched_domains_energy(void)
 {
@@ -212,14 +212,15 @@ void rebuild_sched_domains_energy(void)
 int sched_energy_aware_handler(struct ctl_table *table, int write,
 			 void __user *buffer, size_t *lenp, loff_t *ppos)
 {
-	int ret;
+	int ret, state;
 
 	if (write && !capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
 	ret = proc_dointvec_minmax(table, write, buffer, lenp, ppos);
 	if (!ret && write) {
-		if (sysctl_sched_energy_aware != sched_energy_enabled())
+		state = static_branch_unlikely(&sched_energy_present);
+		if (state != sysctl_sched_energy_aware)
 			rebuild_sched_domains_energy();
 	}
 
@@ -1321,16 +1322,13 @@ static void set_domain_attribute(struct sched_domain *sd,
 	if (!attr || attr->relax_domain_level < 0) {
 		if (default_relax_domain_level < 0)
 			return;
-		else
-			request = default_relax_domain_level;
+		request = default_relax_domain_level;
 	} else
 		request = attr->relax_domain_level;
-	if (request < sd->level) {
+
+	if (sd->level >= request) {
 		/* Turn off idle balance on this domain: */
 		sd->flags &= ~(SD_BALANCE_WAKE|SD_BALANCE_NEWIDLE);
-	} else {
-		/* Turn on idle balance on this domain: */
-		sd->flags |= (SD_BALANCE_WAKE|SD_BALANCE_NEWIDLE);
 	}
 }
 
@@ -2105,7 +2103,14 @@ build_sched_domains(const struct cpumask *cpu_map, struct sched_domain_attr *att
 	/* Attach the domains */
 	rcu_read_lock();
 	for_each_cpu(i, cpu_map) {
+		unsigned long capacity = arch_scale_cpu_capacity(i);
 		sd = *per_cpu_ptr(d.sd, i);
+
+		if (capacity > d.rd->max_cpu_capacity.val) {
+			d.rd->max_cpu_capacity.val = capacity;
+			d.rd->max_cpu_capacity.cpu = i;
+		}
+
 		cpu_attach_domain(sd, d.rd, i);
 	}
 

@@ -721,6 +721,8 @@ struct sec_battery_info {
 	
 	struct sb_full_soc *fs;
 
+	struct sb_full_soc *fs;
+
 	/* 25w ta alert */
 	bool ta_alert_wa;
 	int ta_alert_mode;

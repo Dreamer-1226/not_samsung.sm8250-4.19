@@ -9,11 +9,11 @@
 /*
  * Give new tasks half a slice to ease into the competition.
  */
-#define SCHED_FEAT_PLACE_DEADLINE_INITIAL 0
+#define SCHED_FEAT_PLACE_DEADLINE_INITIAL 1
 /*
  * Preserve relative virtual deadline on 'migration'.
  */
-#define SCHED_FEAT_PLACE_REL_DEADLINE 0
+#define SCHED_FEAT_PLACE_REL_DEADLINE 1
 /*
  * Inhibit (wakeup) preemption until the current task has either matched the
  * 0-lag point or until is has exhausted it's slice.
@@ -98,8 +98,7 @@
  * This is best for PREEMPT_RT, but for non-RT it can cause issues
  * when preemption is disabled for long periods of time. Have
  * it only default enabled for PREEMPT_RT.
- */
-
+ */ 
 #define SCHED_FEAT_RT_PUSH_IPI 1
 #else
 #define SCHED_FEAT_RT_PUSH_IPI 0

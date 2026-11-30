@@ -2268,7 +2268,7 @@ void sec_bat_set_charging_status(struct sec_battery_info *battery,
 	case POWER_SUPPLY_STATUS_DISCHARGING:
 		if ((battery->status == POWER_SUPPLY_STATUS_FULL ||
 		     (battery->capacity == 100 && !is_slate_mode(battery))) &&
-		    !battery->store_mode && !is_eu_eco_rechg(battery->fs)) {
+		    !battery->store_mode && battery->charging_enabled && !is_eu_eco_rechg(battery->fs)) {
 
 			pr_info("%s : Update fg scale to 101%%\n", __func__);
 			value.intval = 100;
@@ -2659,6 +2659,10 @@ static bool sec_bat_voltage_check(struct sec_battery_info *battery)
 		if (is_eu_eco_rechg(battery->fs))
 			soc_ref = (soc_ref > battery->pdata->recharge_condition_soc) ?
 				battery->pdata->recharge_condition_soc : soc_ref;	
+
+		if (is_eu_eco_rechg(battery->fs))
+			soc_ref = (soc_ref > battery->pdata->recharge_condition_soc) ?
+				battery->pdata->recharge_condition_soc : soc_ref;
 
 		value.intval = 0;
 		psy_do_property(battery->pdata->fuelgauge_name, get,
@@ -5788,7 +5792,6 @@ static void sec_bat_monitor_work(
 	/* 6-1. eu eco check */
 	if (check_eu_eco_full_status(battery))
 		sec_bat_do_fullcharged(battery, true);
-		
 	/* 7. additional check */
 	if (battery->pdata->monitor_additional_check)
 		battery->pdata->monitor_additional_check();
@@ -10207,6 +10210,9 @@ static int sec_battery_probe(struct platform_device *pdev)
 	
 	ret = sb_full_soc_init(battery);
 	dev_info(battery->dev, "%s: sb_full_soc (%s)\n", __func__, (ret) ? "fail" : "success");	
+
+	ret = sb_full_soc_init(battery);
+	dev_info(battery->dev, "%s: sb_full_soc (%s)\n", __func__, (ret) ? "fail" : "success");
 
 	dev_info(battery->dev,
 		"%s: SEC Battery Driver Loaded\n", __func__);

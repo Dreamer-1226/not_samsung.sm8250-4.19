@@ -26,7 +26,7 @@
 #include "sched/features.h"
 #include "sched/smp.h"
 
-#define CSD_TYPE(_csd)	((_csd)->flags & CSD_FLAG_TYPE_MASK)
+#define CSD_TYPE(_csd)	((_csd)->node.u_flags & CSD_FLAG_TYPE_MASK)
 
 struct call_function_data {
 	call_single_data_t	__percpu *csd;
@@ -118,13 +118,13 @@ void __init call_function_init(void)
  */
 static __always_inline void csd_lock_wait(struct __call_single_data *csd)
 {
-	smp_cond_load_acquire(&csd->flags, !(VAL & CSD_FLAG_LOCK));
+	smp_cond_load_acquire(&csd->node.u_flags, !(VAL & CSD_FLAG_LOCK));
 }
 
 static __always_inline void csd_lock(struct __call_single_data *csd)
 {
 	csd_lock_wait(csd);
-	csd->flags |= CSD_FLAG_LOCK;
+	csd->node.u_flags |= CSD_FLAG_LOCK;
 
 	/*
 	 * prevent CPU from reordering the above assignment
@@ -136,12 +136,12 @@ static __always_inline void csd_lock(struct __call_single_data *csd)
 
 static __always_inline void csd_unlock(struct __call_single_data *csd)
 {
-	WARN_ON(!(csd->flags & CSD_FLAG_LOCK));
+	WARN_ON(!(csd->node.u_flags & CSD_FLAG_LOCK));
 
 	/*
 	 * ensure we're all done before releasing data:
 	 */
-	smp_store_release(&csd->flags, 0);
+	smp_store_release(&csd->node.u_flags, 0);
 }
 
 static DEFINE_PER_CPU_SHARED_ALIGNED(call_single_data_t, csd_data);
@@ -191,7 +191,7 @@ static int generic_exec_single(int cpu, struct __call_single_data *csd)
 		return -ENXIO;
 	}
 
-	__smp_call_single_queue(cpu, &csd->llist);
+	__smp_call_single_queue(cpu, &csd->node.llist);
 
 	return 0;
 }
@@ -207,6 +207,7 @@ void generic_smp_call_function_single_interrupt(void)
 	flush_smp_call_function_queue(true);
 }
 
+extern void sched_ttwu_pending(void *);
 extern void irq_work_single(void *);
 
 /**
@@ -246,7 +247,7 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 		 * We don't have to use the _safe() variant here
 		 * because we are not invoking the IPI handlers yet.
 		 */
-		llist_for_each_entry(csd, entry, llist) {
+		llist_for_each_entry(csd, entry, node.llist) {
 			switch (CSD_TYPE(csd)) {
 			case CSD_TYPE_ASYNC:
 			case CSD_TYPE_SYNC:
@@ -271,22 +272,22 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 	 * First; run all SYNC callbacks, people are waiting for us.
 	 */
 	prev = NULL;
-	llist_for_each_entry_safe(csd, csd_next, entry, llist) {
+	llist_for_each_entry_safe(csd, csd_next, entry, node.llist) {
 		/* Do we wait until *after* callback? */
 		if (CSD_TYPE(csd) == CSD_TYPE_SYNC) {
 			smp_call_func_t func = csd->func;
 			void *info = csd->info;
 
 			if (prev) {
-				prev->next = &csd_next->llist;
+				prev->next = &csd_next->node.llist;
 			} else {
-				entry = &csd_next->llist;
+				entry = &csd_next->node.llist;
 			}
 
 			func(info);
 			csd_unlock(csd);
 		} else {
-			prev = &csd->llist;
+			prev = &csd->node.llist;
 		}
 	}
 
@@ -297,14 +298,14 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 	 * Second; run all !SYNC callbacks.
 	 */
 	prev = NULL;
-	llist_for_each_entry_safe(csd, csd_next, entry, llist) {
+	llist_for_each_entry_safe(csd, csd_next, entry, node.llist) {
 		int type = CSD_TYPE(csd);
 
 		if (type != CSD_TYPE_TTWU) {
 			if (prev) {
-				prev->next = &csd_next->llist;
+				prev->next = &csd_next->node.llist;
 			} else {
-				entry = &csd_next->llist;
+				entry = &csd_next->node.llist;
 			}
 
 			if (type == CSD_TYPE_ASYNC) {
@@ -318,7 +319,7 @@ static void flush_smp_call_function_queue(bool warn_cpu_offline)
 			}
 
 		} else {
-			prev = &csd->llist;
+			prev = &csd->node.llist;
 		}
 	}
 
@@ -357,7 +358,7 @@ int smp_call_function_single(int cpu, smp_call_func_t func, void *info,
 {
 	call_single_data_t *csd;
 	call_single_data_t csd_stack = {
-		.flags = CSD_FLAG_LOCK | CSD_TYPE_SYNC,
+		.node = { .u_flags = CSD_FLAG_LOCK | CSD_TYPE_SYNC, },
 	};
 	int this_cpu;
 	int err;
@@ -426,10 +427,10 @@ int smp_call_function_single_async(int cpu, struct __call_single_data *csd)
 	preempt_disable();
 
 	/* We could deadlock if we have to wait here with interrupts disabled! */
-	if (WARN_ON_ONCE(csd->flags & CSD_FLAG_LOCK))
+	if (WARN_ON_ONCE(csd->node.u_flags & CSD_FLAG_LOCK))
 		csd_lock_wait(csd);
 
-	csd->flags = CSD_FLAG_LOCK;
+	csd->node.u_flags = CSD_FLAG_LOCK;
 	smp_wmb();
 
 	err = generic_exec_single(cpu, csd);
@@ -476,8 +477,8 @@ int smp_call_function_any(const struct cpumask *mask,
 	/* Any online will do: smp_call_function_single handles nr_cpu_ids. */
 	cpu = cpumask_any_and(mask, cpu_online_mask);
 call:
-	ret = smp_call_function_single(cpu, func, info, wait);
 	put_cpu();
+	ret = smp_call_function_single(cpu, func, info, wait);
 	return ret;
 }
 EXPORT_SYMBOL_GPL(smp_call_function_any);
@@ -502,6 +503,86 @@ EXPORT_SYMBOL_GPL(smp_call_function_any);
 #define SCF_PRIVATE_WAIT_MASK	0
 #endif
 
+static void __smp_call_function_many(const struct cpumask *mask,
+				     smp_call_func_t func, void *info,
+				     bool wait, bool run_local)
+{
+	struct call_function_data *cfd;
+	int cpu, next_cpu, this_cpu;
+	struct cpumask *wait_mask;
+	bool run_remote = false;
+#if SCF_PRIVATE_WAIT_MASK
+	cpumask_t wait_mask_stack;
+#endif
+
+	this_cpu = get_cpu();
+
+	WARN_ON_ONCE(cpu_online(this_cpu) && irqs_disabled()
+		     && !oops_in_progress && !early_boot_irqs_disabled);
+
+	cfd = this_cpu_ptr(&cfd_data);
+#if SCF_PRIVATE_WAIT_MASK
+	wait_mask = &wait_mask_stack;
+#else
+	wait_mask = cfd->cpumask;
+#endif
+
+	cpumask_and(wait_mask, mask, cpu_online_mask);
+	__cpumask_clear_cpu(this_cpu, wait_mask);
+
+	if (likely(cpumask_weight(wait_mask))) {
+		run_remote = true;
+
+		/* Fastpath: do that cpu by itself. */
+		if (!run_local) {
+			cpu = cpumask_first(wait_mask);
+			next_cpu = cpumask_next(cpu, wait_mask);
+			if (next_cpu >= nr_cpu_ids) {
+				put_cpu();
+				smp_call_function_single(cpu, func, info, wait);
+				return;
+			}
+		}
+
+		cpumask_clear(cfd->cpumask_ipi);
+		for_each_cpu(cpu, wait_mask) {
+			call_single_data_t *csd = per_cpu_ptr(cfd->csd, cpu);
+
+			csd_lock(csd);
+			if (wait)
+				csd->node.u_flags |= CSD_TYPE_SYNC;
+			csd->func = func;
+			csd->info = info;
+			if (llist_add(&csd->node.llist, &per_cpu(call_single_queue, cpu)))
+				__cpumask_set_cpu(cpu, cfd->cpumask_ipi);
+		}
+
+		arch_send_call_function_ipi_mask(cfd->cpumask_ipi);
+	}
+
+	/* Execute locally while preemption is still disabled to prevent migration */
+	if (run_local && cpumask_test_cpu(this_cpu, mask)) {
+		unsigned long flags;
+		local_irq_save(flags);
+		func(info);
+		local_irq_restore(flags);
+	}
+
+	/* Drop preemption BEFORE the potentially long wait */
+	if (SCF_PRIVATE_WAIT_MASK)
+		put_cpu();
+
+	if (run_remote && wait) {
+		for_each_cpu(cpu, wait_mask) {
+			call_single_data_t *csd = per_cpu_ptr(cfd->csd, cpu);
+			csd_lock_wait(csd);
+		}
+	}
+
+	if (!SCF_PRIVATE_WAIT_MASK)
+		put_cpu();
+}
+
 /**
  * smp_call_function_many(): Run a function on a set of other CPUs.
  * @mask: The set of cpus to run on (only runs on online subset).
@@ -524,101 +605,7 @@ EXPORT_SYMBOL_GPL(smp_call_function_any);
 void smp_call_function_many(const struct cpumask *mask,
 			    smp_call_func_t func, void *info, bool wait)
 {
-	struct call_function_data *cfd;
-	int cpu, next_cpu, this_cpu;
-	struct cpumask *wait_mask;
-#if SCF_PRIVATE_WAIT_MASK
-	cpumask_t wait_mask_stack;
-#endif
-
-	this_cpu = get_cpu();
-
-	/*
-	 * Can deadlock when called with interrupts disabled.
-	 * We allow cpu's that are not yet online though, as no one else can
-	 * send smp call function interrupt to this cpu and as such deadlocks
-	 * can't happen.
-	 */
-	WARN_ON_ONCE(cpu_online(this_cpu) && irqs_disabled()
-		     && !oops_in_progress && !early_boot_irqs_disabled);
-
-	/* Try to fastpath.  So, what's a CPU they want? Ignoring this one. */
-	cpu = cpumask_first_and(mask, cpu_online_mask);
-	if (cpu == this_cpu)
-		cpu = cpumask_next_and(cpu, mask, cpu_online_mask);
-
-	/* No online cpus?  We're done. */
-	if (cpu >= nr_cpu_ids)
-		goto out;
-
-	/* Do we have another CPU which isn't us? */
-	next_cpu = cpumask_next_and(cpu, mask, cpu_online_mask);
-	if (next_cpu == this_cpu)
-		next_cpu = cpumask_next_and(next_cpu, mask, cpu_online_mask);
-
-	/* Fastpath: do that cpu by itself. */
-	if (next_cpu >= nr_cpu_ids) {
-		put_cpu();
-		smp_call_function_single(cpu, func, info, wait);
-		return;
-	}
-
-	cfd = this_cpu_ptr(&cfd_data);
-
-#if SCF_PRIVATE_WAIT_MASK
-	wait_mask = &wait_mask_stack;
-#else
-	wait_mask = cfd->cpumask;
-#endif
-
-	cpumask_and(wait_mask, mask, cpu_online_mask);
-	__cpumask_clear_cpu(this_cpu, wait_mask);
-
-	/* Some callers race with other cpus changing the passed mask */
-	if (unlikely(!cpumask_weight(wait_mask)))
-		goto out;
-
-	cpumask_clear(cfd->cpumask_ipi);
-	for_each_cpu(cpu, wait_mask) {
-		call_single_data_t *csd = per_cpu_ptr(cfd->csd, cpu);
-
-		csd_lock(csd);
-		if (wait)
-			csd->flags |= CSD_TYPE_SYNC;
-		csd->func = func;
-		csd->info = info;
-		if (llist_add(&csd->llist, &per_cpu(call_single_queue, cpu)))
-			__cpumask_set_cpu(cpu, cfd->cpumask_ipi);
-	}
-
-	/* Send a message to all CPUs in the map */
-	arch_send_call_function_ipi_mask(cfd->cpumask_ipi);
-
-	/*
-	 * The IPIs are on their way and @wait_mask is private to this call, so
-	 * this CPU no longer needs to be pinned. @cfd itself addresses static
-	 * per-CPU memory and cfd->csd is allocated once and never freed (see
-	 * smpcfd_prepare_cpu()), so both stay valid below even if this CPU is
-	 * taken offline while we wait.
-	 */
-	if (SCF_PRIVATE_WAIT_MASK)
-		put_cpu();
-
-	if (wait) {
-		for_each_cpu(cpu, wait_mask) {
-			call_single_data_t *csd;
-
-			csd = per_cpu_ptr(cfd->csd, cpu);
-			csd_lock_wait(csd);
-		}
-	}
-
-	if (!SCF_PRIVATE_WAIT_MASK)
-		put_cpu();
-	return;
-
-out:
-	put_cpu();
+	__smp_call_function_many(mask, func, info, wait, false);
 }
 EXPORT_SYMBOL(smp_call_function_many);
 
@@ -747,24 +734,6 @@ void __init smp_init(void)
 	int num_nodes, num_cpus;
 	unsigned int cpu;
 
-	/*
-	 * Ensure struct irq_work layout matches so that
-	 * flush_smp_call_function_queue() can do horrible things.
-	 */
-	BUILD_BUG_ON(offsetof(struct irq_work, llnode) !=
-		     offsetof(struct __call_single_data, llist));
-	BUILD_BUG_ON(offsetof(struct irq_work, func) !=
-		     offsetof(struct __call_single_data, func));
-	BUILD_BUG_ON(offsetof(struct irq_work, flags) !=
-		     offsetof(struct __call_single_data, flags));
-
-	/*
-	 * Assert the CSD_TYPE_TTWU layout is similar enough
-	 * for task_struct to be on the @call_single_queue.
-	 */
-	BUILD_BUG_ON(offsetof(struct task_struct, wake_entry_type) - offsetof(struct task_struct, wake_entry) !=
-		     offsetof(struct __call_single_data, flags) - offsetof(struct __call_single_data, llist));
-
 	idle_threads_init();
 	cpuhp_threads_init();
 
@@ -796,16 +765,8 @@ void __init smp_init(void)
  */
 int on_each_cpu(void (*func) (void *info), void *info, int wait)
 {
-	unsigned long flags;
-	int ret = 0;
-
-	preempt_disable();
-	ret = smp_call_function(func, info, wait);
-	local_irq_save(flags);
-	func(info);
-	local_irq_restore(flags);
-	preempt_enable();
-	return ret;
+	on_each_cpu_mask(cpu_online_mask, func, info, wait);
+	return 0;
 }
 EXPORT_SYMBOL(on_each_cpu);
 
@@ -828,16 +789,7 @@ EXPORT_SYMBOL(on_each_cpu);
 void on_each_cpu_mask(const struct cpumask *mask, smp_call_func_t func,
 			void *info, bool wait)
 {
-	int cpu = get_cpu();
-
-	smp_call_function_many(mask, func, info, wait);
-	if (cpumask_test_cpu(cpu, mask)) {
-		unsigned long flags;
-		local_irq_save(flags);
-		func(info);
-		local_irq_restore(flags);
-	}
-	put_cpu();
+	__smp_call_function_many(mask, func, info, wait, true);
 }
 EXPORT_SYMBOL(on_each_cpu_mask);
 
@@ -882,22 +834,30 @@ void on_each_cpu_cond(bool (*cond_func)(int cpu, void *info),
 		for_each_online_cpu(cpu)
 			if (cond_func(cpu, info))
 				cpumask_set_cpu(cpu, cpus);
-		on_each_cpu_mask(cpus, func, info, wait);
 		preempt_enable();
+
+		/*
+		 * on_each_cpu_mask() handles its own CPU pinning and releases
+		 * preemption before the wait. We no longer hold it here.
+		 */
+		on_each_cpu_mask(cpus, func, info, wait);
 		free_cpumask_var(cpus);
 	} else {
 		/*
 		 * No free cpumask, bother. No matter, we'll
 		 * just have to IPI them one by one.
 		 */
-		preempt_disable();
-		for_each_online_cpu(cpu)
+		for_each_online_cpu(cpu) {
+			preempt_disable();
 			if (cond_func(cpu, info)) {
+				preempt_enable();
 				ret = smp_call_function_single(cpu, func,
 								info, wait);
 				WARN_ON_ONCE(ret);
+			} else {
+				preempt_enable();
 			}
-		preempt_enable();
+		}
 	}
 }
 EXPORT_SYMBOL(on_each_cpu_cond);
