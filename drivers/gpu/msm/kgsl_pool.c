@@ -300,7 +300,7 @@ int kgsl_pool_alloc_page(int *page_size, struct page **pages,
 	gfp_t gfp_mask = kgsl_gfp_mask(order);
 #endif
 
-	if ((pages == NULL) || pages_len < (*page_size >> PAGE_SHIFT))
+	if (unlikely((pages == NULL) || pages_len < (*page_size >> PAGE_SHIFT)))
 		return -EINVAL;
 
 	/* If the pool is not configured get pages from the system */
