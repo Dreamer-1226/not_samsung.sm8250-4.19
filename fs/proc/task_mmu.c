@@ -1026,7 +1026,7 @@ bypass_orig_flow:
 		 * Release mmap_lock temporarily if someone wants to
 		 * access it for write request.
 		 */
-		if (rwsem_is_contended(&mm->mmap_sem)) {
+		if (mmap_lock_is_contended(mm)) {
 			mas_pause(&mas);
 			mmap_read_unlock(mm);
 			ret = mmap_read_lock_killable(mm);

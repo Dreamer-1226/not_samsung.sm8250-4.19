@@ -2765,6 +2765,7 @@ static int kgsl_gpu_addr_hole_log(struct kgsl_device *device, pid_t pid, uint64_
 static void __kgsl_cpu_addr_hole_log(pid_t pid, struct mm_struct *mm)
 {
 	struct vm_area_struct *vma;
+	VMA_ITERATOR(vmi, mm, 0);
 
 	int entry_cnt = 0;
 	uint64_t biggest_hole_size = 0;
@@ -2776,7 +2777,7 @@ static void __kgsl_cpu_addr_hole_log(pid_t pid, struct mm_struct *mm)
 	uint64_t low = svm_hole_log_data.low;
 	uint64_t high = svm_hole_log_data.high;
 
-	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+	for_each_vma(vmi, vma) {
 		if (vma->vm_start < low) {
 			pre_vma_end_addr = vma->vm_end;
 			continue;
