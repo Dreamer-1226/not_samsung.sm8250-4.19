@@ -1003,23 +1003,16 @@ static int show_smaps_rollup(struct seq_file *m, void *v)
 	hold_task_mempolicy(priv);
 	vma = mas_find(&mas, ULONG_MAX);
 
-	for (vma = priv->mm->mmap; vma; vma = vma->vm_next) {
-
-#ifdef CONFIG_KSU_SUSFS_SUS_MAP
-	if (vma->vm_file) {
-		if (vma->vm_file && SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file)))
-			goto bypass_orig_flow;
-	}
-#endif
 	if (unlikely(!vma))
 		goto empty_set;
 
 	vma_start = vma->vm_start;
 	do {
-		smap_gather_stats(vma, &mss);
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
-bypass_orig_flow:
+		if (!vma->vm_file ||
+		    !(SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file))))
 #endif
+		smap_gather_stats(vma, &mss);
 		last_vma_end = vma->vm_end;
 
 		/*
@@ -1078,6 +1071,10 @@ bypass_orig_flow:
 
 			/* Case 1 above */
 			if (vma->vm_start >= last_vma_end) {
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+				if (!vma->vm_file ||
+				    !(SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file))))
+#endif
 				smap_gather_stats(vma, &mss);
 				last_vma_end = vma->vm_end;
 				continue;
@@ -1086,6 +1083,10 @@ bypass_orig_flow:
 			/* Case 4 above */
 			if (vma->vm_end > last_vma_end) {
 				/* 5.4: smap_gather_stats takes 2 args, cannot pass start offset */
+#ifdef CONFIG_KSU_SUSFS_SUS_MAP
+				if (!vma->vm_file ||
+				    !(SUSFS_IS_INODE_SUS_MAP(file_inode(vma->vm_file))))
+#endif
 				smap_gather_stats(vma, &mss);
 				last_vma_end = vma->vm_end;
 			}
@@ -2133,6 +2134,7 @@ struct reclaim_param reclaim_task_anon(struct task_struct *task,
 {
 	struct mm_struct *mm;
 	struct vm_area_struct *vma;
+	struct vma_iterator vmi;
 	struct mm_walk reclaim_walk = {};
 	struct reclaim_param rp = {
 		.nr_to_reclaim = nr_to_reclaim,
@@ -2149,7 +2151,8 @@ struct reclaim_param reclaim_task_anon(struct task_struct *task,
 	reclaim_walk.private = &rp;
 
 	mmap_read_lock(mm);
-	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+	vma_iter_init(&vmi, mm, 0);
+	for_each_vma(vmi, vma) {
 		if (is_vm_hugetlb_page(vma))
 			continue;
 
@@ -2280,9 +2283,10 @@ static ssize_t reclaim_write(struct file *file, const char __user *buf,
 
 	mmap_read_lock(mm);
 	if (type == RECLAIM_RANGE) {
-		vma = find_vma(mm, start);
-		while (vma) {
-			if (vma->vm_start > end)
+		VMA_ITERATOR(vmi, mm, start);
+
+		for_each_vma(vmi, vma) {
+			if (vma->vm_start >= end)
 				break;
 			if (is_vm_hugetlb_page(vma))
 				continue;
@@ -2292,10 +2296,11 @@ static ssize_t reclaim_write(struct file *file, const char __user *buf,
 					min(vma->vm_end, end),
 					&reclaim_walk))
 				break;
-			vma = vma->vm_next;
 		}
 	} else {
-		for (vma = mm->mmap; vma; vma = vma->vm_next) {
+		VMA_ITERATOR(vmi, mm, 0);
+
+		for_each_vma(vmi, vma) {
 			if (is_vm_hugetlb_page(vma))
 				continue;
 
@@ -2668,7 +2673,6 @@ show_filemap_vma(struct seq_file *m, struct vm_area_struct *vma)
 static int show_filemap(struct seq_file *m, void *v)
 {
 	show_filemap_vma(m, v);
-	m_cache_vma(m, v);
 	return 0;
 }
 

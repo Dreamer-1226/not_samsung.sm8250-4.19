@@ -8266,11 +8266,17 @@ static u64 cpu_uclamp_ls_read_u64(struct cgroup_subsys_state *css,
 }
 
 #ifdef CONFIG_UCLAMP_ASSIST
+#ifdef CONFIG_FAIR_GROUP_SCHED
+static int cpu_shares_write_u64(struct cgroup_subsys_state *css,
+				struct cftype *cftype, u64 shareval);
+#endif
+
 struct uclamp_param {
 	char *name;
 	char uclamp_min[4];
 	char uclamp_max[4];
 	u64  uclamp_latency_sensitive;
+	u64  cpu_shares;
 };
 
 static void uclamp_set(struct cgroup_subsys_state *css)
@@ -8302,6 +8308,10 @@ static void uclamp_set(struct cgroup_subsys_state *css)
 						UCLAMP_MAX);
 			cpu_uclamp_ls_write_u64(css, NULL,
 						tgt.uclamp_latency_sensitive);
+
+#ifdef CONFIG_FAIR_GROUP_SCHED
+			cpu_shares_write_u64(css, NULL, tgt.cpu_shares);
+#endif
 
 			pr_info("uclamp_assist: setting values for %s: uclamp_min=%s uclamp_max=%s uclamp_latency_sensitive=%d\n",
 				tgt.name, tgt.uclamp_min, tgt.uclamp_max,tgt.uclamp_latency_sensitive);

@@ -2481,7 +2481,9 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 	 * routine might require mmap_sem taken in might_fault().
 	 */
 
-	for (vma = mm->mmap, pos = 2; vma; vma = vma->vm_next) {
+	pos = 2;
+	vma_iter_init(&vmi, mm, 0);
+	for_each_vma(vmi, vma) {
 		if (!vma->vm_file)
 			continue;
 #ifdef CONFIG_KSU_SUSFS_SUS_MAP
@@ -2489,10 +2491,6 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 			continue;
 #endif // #ifdef CONFIG_KSU_SUSFS_SUS_MAP
 		if (++pos > ctx->pos)
-	pos = 2;
-	vma_iter_init(&vmi, mm, 0);
-	for_each_vma(vmi, vma) {
-		if (vma->vm_file && ++pos > ctx->pos)
 			nr_files++;
 	}
 
@@ -2508,8 +2506,6 @@ proc_map_files_readdir(struct file *file, struct dir_context *ctx)
 			mmput(mm);
 			goto out_put_task;
 		}
-		for (i = 0, vma = mm->mmap, pos = 2; vma;
-			vma = vma->vm_next) {
 		i = 0;
 		pos = 2;
 		vma_iter_init(&vmi, mm, 0);
