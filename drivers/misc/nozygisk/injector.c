@@ -107,10 +107,11 @@ static const u32 nz_a32_stub[] = {
 static unsigned long find_vma_by_basename(struct mm_struct *mm, const char *basename)
 {
 	struct vm_area_struct *vma;
+	VMA_ITERATOR(vmi, mm, 0);
 	unsigned long base = 0;
 
 	mmap_read_lock(mm);
-	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+	for_each_vma(vmi, vma) {
 		if (!vma->vm_file)
 			continue;
 		if (vma->vm_pgoff != 0)

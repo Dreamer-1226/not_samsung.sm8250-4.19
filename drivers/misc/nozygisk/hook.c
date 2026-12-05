@@ -47,6 +47,7 @@ static bool vma_basename_eq(struct vm_area_struct *vma, const char *target)
 static bool mm_has_zygote_libs(struct mm_struct *mm, bool is_64bit)
 {
 	struct vm_area_struct *vma;
+	VMA_ITERATOR(vmi, mm, 0);
 	bool has_linker = false;
 	bool has_runtime = false;
 	bool has_libdl = false;
@@ -56,7 +57,7 @@ static bool mm_has_zygote_libs(struct mm_struct *mm, bool is_64bit)
 		return false;
 
 	mmap_read_lock(mm);
-	for (vma = mm->mmap; vma; vma = vma->vm_next) {
+	for_each_vma(vmi, vma) {
 		if (!vma->vm_file)
 			continue;
 		if (!has_linker && vma_basename_eq(vma, linker_name))
