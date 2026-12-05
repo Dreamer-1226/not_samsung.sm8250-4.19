@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 #include <linux/binfmts.h>
+#include <linux/cache.h>
 #include <linux/cred.h>
 #include <linux/kallsyms.h>
 #include <linux/mm.h>
@@ -25,20 +26,20 @@
 
 typedef asmlinkage long (*nz_syscall_fn_t)(const struct pt_regs *regs);
 
-static nz_syscall_fn_t orig_aarch64_prctl;
-static nz_syscall_fn_t orig_aarch64_setreuid;
-static nz_syscall_fn_t orig_aarch64_setuid;
-static nz_syscall_fn_t orig_aarch64_setresuid;
+static nz_syscall_fn_t orig_aarch64_prctl __read_mostly;
+static nz_syscall_fn_t orig_aarch64_setreuid __read_mostly;
+static nz_syscall_fn_t orig_aarch64_setuid __read_mostly;
+static nz_syscall_fn_t orig_aarch64_setresuid __read_mostly;
 #ifdef CONFIG_COMPAT
-static nz_syscall_fn_t orig_armeabi_prctl;
+static nz_syscall_fn_t orig_armeabi_prctl __read_mostly;
 #endif
 
-static void (*orig_setup_new_exec)(struct linux_binprm *bprm);
-static void (*orig_set_task_comm)(struct task_struct *tsk, const char *buf, bool exec);
+static void (*orig_setup_new_exec)(struct linux_binprm *bprm) __read_mostly;
+static void (*orig_set_task_comm)(struct task_struct *tsk, const char *buf, bool exec) __read_mostly;
 static unsigned long (*orig_vm_mmap_pgoff)(struct file *file, unsigned long addr,
 					   unsigned long len, unsigned long prot,
-					   unsigned long flag, unsigned long pgoff);
-static void (*orig_exit_signals)(struct task_struct *tsk);
+					   unsigned long flag, unsigned long pgoff) __read_mostly;
+static void (*orig_exit_signals)(struct task_struct *tsk) __read_mostly;
 
 static int patch_ro_slot(uintptr_t slot_ptr, uintptr_t new_ptr)
 {
@@ -207,13 +208,19 @@ static asmlinkage long nz_hook_armeabi_prctl(const struct pt_regs *regs)
 static long wrap_setuid_common(const struct pt_regs *regs,
 			       nz_syscall_fn_t orig)
 {
-	uid_t old_uid = from_kuid(&init_user_ns, current_uid());
+	kuid_t old_kuid = current_uid();
 	long ret = orig(regs);
+	kuid_t new_kuid;
 
-	if (ret == 0) {
-		uid_t new_uid = from_kuid(&init_user_ns, current_uid());
-		nozygisk_on_setuid_uids(old_uid, new_uid);
-	}
+	if (unlikely(ret != 0))
+		return ret;
+
+	new_kuid = current_uid();
+	if (uid_eq(old_kuid, new_kuid) || __kuid_val(new_kuid) < 10000U)
+		return ret;
+
+	nozygisk_on_setuid_uids(from_kuid(&init_user_ns, old_kuid),
+				from_kuid(&init_user_ns, new_kuid));
 	return ret;
 }
 

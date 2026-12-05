@@ -5,6 +5,7 @@
 #include <linux/atomic.h>
 #include <linux/cred.h>
 #include <linux/fs.h>
+#include <linux/jump_label.h>
 #include <linux/list.h>
 #include <linux/mm_types.h>
 #include <linux/mutex.h>
@@ -152,12 +153,13 @@ void nozygisk_unmark_specializing(pid_t tgid);
 bool nozygisk_is_specializing(pid_t tgid);
 
 /* hook.c */
+DECLARE_STATIC_KEY_FALSE(nz_candidates_key);
 extern atomic_t nz_candidate_count;
 
 [[clang::always_inline]]
 static inline bool nozygisk_has_candidates(void)
 {
-	return atomic_read(&nz_candidate_count) != 0;
+	return static_branch_unlikely(&nz_candidates_key);
 }
 
 void nozygisk_track_candidate(struct task_struct *tsk, bool is_tango);

@@ -29,8 +29,22 @@ struct nz_candidate {
 
 static LIST_HEAD(nz_candidates);
 static DEFINE_SPINLOCK(nz_candidates_lock);
+DEFINE_STATIC_KEY_FALSE(nz_candidates_key);
+EXPORT_SYMBOL(nz_candidates_key);
 atomic_t nz_candidate_count = ATOMIC_INIT(0);
 EXPORT_SYMBOL(nz_candidate_count);
+
+static void sync_candidate_key(int delta)
+{
+	while (delta > 0) {
+		static_branch_inc(&nz_candidates_key);
+		delta--;
+	}
+	while (delta < 0) {
+		static_branch_dec(&nz_candidates_key);
+		delta++;
+	}
+}
 
 [[clang::always_inline]]
 static bool vma_basename_eq(struct vm_area_struct *vma, const char *target)
@@ -99,6 +113,8 @@ static void try_trigger_candidate(struct task_struct *tsk, struct mm_struct *mm)
 	if (!should_check)
 		return;
 
+	sync_candidate_key(-1);
+
 	if (!mm_has_zygote_libs(mm, is_64bit))
 		return;
 
@@ -127,6 +143,8 @@ static void try_trigger_candidate(struct task_struct *tsk, struct mm_struct *mm)
 
 	if (!should_check)
 		return;
+
+	sync_candidate_key(-1);
 
 	nz_info("detected %s (pid=%d tgid=%d 64bit=%d tango=%d)\n",
 		tsk->comm, tsk->pid, tsk->tgid, is_64bit, is_tango);
@@ -183,17 +201,23 @@ void nozygisk_on_exec(struct task_struct *tsk, const char *filename)
 	new_cand->is_64bit = is_64bit;
 	new_cand->is_tango = is_tango;
 
-	spin_lock(&nz_candidates_lock);
-	list_for_each_entry_safe(cand, tmp, &nz_candidates, list) {
-		if (cand->tgid == tsk->tgid || cand->mm == tsk->mm) {
-			list_del(&cand->list);
-			atomic_dec(&nz_candidate_count);
-			kfree(cand);
+	{
+		int delta = 1;
+
+		spin_lock(&nz_candidates_lock);
+		list_for_each_entry_safe(cand, tmp, &nz_candidates, list) {
+			if (cand->tgid == tsk->tgid || cand->mm == tsk->mm) {
+				list_del(&cand->list);
+				atomic_dec(&nz_candidate_count);
+				kfree(cand);
+				delta--;
+			}
 		}
+		list_add(&new_cand->list, &nz_candidates);
+		atomic_inc(&nz_candidate_count);
+		spin_unlock(&nz_candidates_lock);
+		sync_candidate_key(delta);
 	}
-	list_add(&new_cand->list, &nz_candidates);
-	atomic_inc(&nz_candidate_count);
-	spin_unlock(&nz_candidates_lock);
 
 	nz_info("tracking %s candidate (pid=%d 64bit=%d tango=%d)\n",
 		filename, tsk->pid, is_64bit, is_tango);
@@ -290,16 +314,20 @@ void nozygisk_on_task_exit(struct task_struct *tsk)
 	if (!tsk)
 		return;
 
-	if (atomic_read(&nz_candidate_count)) {
+	if (unlikely(nozygisk_has_candidates())) {
+		int removed = 0;
+
 		spin_lock(&nz_candidates_lock);
 		list_for_each_entry_safe(cand, tmp, &nz_candidates, list) {
 			if (cand->tgid == tsk->tgid || (tsk->mm && cand->mm == tsk->mm)) {
 				list_del(&cand->list);
 				atomic_dec(&nz_candidate_count);
 				kfree(cand);
+				removed++;
 			}
 		}
 		spin_unlock(&nz_candidates_lock);
+		sync_candidate_key(-removed);
 	}
 
 	if (tsk->pid == tsk->tgid) {
