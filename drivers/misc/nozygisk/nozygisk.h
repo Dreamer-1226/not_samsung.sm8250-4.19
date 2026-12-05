@@ -152,6 +152,14 @@ void nozygisk_unmark_specializing(pid_t tgid);
 bool nozygisk_is_specializing(pid_t tgid);
 
 /* hook.c */
+extern atomic_t nz_candidate_count;
+
+[[clang::always_inline]]
+static inline bool nozygisk_has_candidates(void)
+{
+	return atomic_read(&nz_candidate_count) != 0;
+}
+
 void nozygisk_track_candidate(struct task_struct *tsk, bool is_tango);
 void nozygisk_untrack_task(struct task_struct *tsk);
 bool nozygisk_is_tracked_mm(struct mm_struct *mm);

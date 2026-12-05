@@ -32,6 +32,7 @@ static DEFINE_SPINLOCK(nz_candidates_lock);
 atomic_t nz_candidate_count = ATOMIC_INIT(0);
 EXPORT_SYMBOL(nz_candidate_count);
 
+[[clang::always_inline]]
 static bool vma_basename_eq(struct vm_area_struct *vma, const char *target)
 {
 	const unsigned char *name;

@@ -203,8 +203,9 @@ static asmlinkage long nz_hook_armeabi_prctl(const struct pt_regs *regs)
 }
 #endif
 
-static asmlinkage long wrap_setuid_common(const struct pt_regs *regs,
-					  nz_syscall_fn_t orig)
+[[clang::always_inline]]
+static long wrap_setuid_common(const struct pt_regs *regs,
+			       nz_syscall_fn_t orig)
 {
 	uid_t old_uid = from_kuid(&init_user_ns, current_uid());
 	long ret = orig(regs);
@@ -241,7 +242,7 @@ static void nz_hook_setup_new_exec(struct linux_binprm *bprm)
 static void nz_hook_set_task_comm(struct task_struct *tsk, const char *buf, bool exec)
 {
 	orig_set_task_comm(tsk, buf, exec);
-	if (tsk)
+	if (unlikely(nozygisk_has_candidates()) && tsk)
 		nozygisk_on_set_comm(tsk, tsk->comm);
 }
 
@@ -251,7 +252,7 @@ static unsigned long nz_hook_vm_mmap_pgoff(struct file *file, unsigned long addr
 {
 	unsigned long ret = orig_vm_mmap_pgoff(file, addr, len, prot, flag, pgoff);
 
-	if (!IS_ERR_VALUE(ret) && file)
+	if (unlikely(nozygisk_has_candidates()) && !IS_ERR_VALUE(ret) && file)
 		nozygisk_on_mmap(file, ret, prot);
 	return ret;
 }
