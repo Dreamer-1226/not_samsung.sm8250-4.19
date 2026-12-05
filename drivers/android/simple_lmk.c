@@ -435,16 +435,9 @@ static int simple_lmk_reaper_thread(void *data)
 	return 0;
 }
 
-void simple_lmk_mm_freed(struct mm_struct *mm)
+void __simple_lmk_mm_freed(struct mm_struct *mm)
 {
 	int i;
-
-	/*
-	 * Victims are guaranteed to have MMF_OOM_SKIP set after exit_mmap()
-	 * finishes. Use this to ignore unrelated dying processes.
-	 */
-	if (!test_bit(MMF_OOM_SKIP, &mm->flags))
-		return;
 
 	read_lock(&mm_free_lock);
 	for (i = 0; i < nr_victims; i++) {
