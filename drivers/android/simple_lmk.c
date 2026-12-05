@@ -224,6 +224,7 @@ static void scan_and_kill(void)
 	pages_found = find_victims(&nr_found);
 	if (unlikely(!nr_found)) {
 		pr_err_ratelimited("No processes available to kill!\n");
+		msleep(100);
 		return;
 	}
 
