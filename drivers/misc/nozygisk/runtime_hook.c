@@ -271,13 +271,15 @@ static void nz_hook_exit_signals(struct task_struct *tsk)
 		nozygisk_on_task_exit(tsk);
 }
 
+static DEFINE_MUTEX(nz_hooks_activate_lock);
+static bool nz_hooks_activated;
+
 int __init nozygisk_runtime_hooks_init(void)
 {
 	uintptr_t *native_sct;
 #ifdef CONFIG_COMPAT
 	uintptr_t *compat_sct;
 #endif
-	struct nz_sym_patch_ctx exec_ctx;
 	int ret;
 
 	native_sct = (uintptr_t *)kallsyms_lookup_name("sys_call_table");
@@ -293,19 +295,41 @@ int __init nozygisk_runtime_hooks_init(void)
 		return ret;
 	}
 
-	replace_syscall(&orig_aarch64_setreuid, NZ_AARCH64_SETREUID,
-			nz_hook_aarch64_setreuid, native_sct);
-	replace_syscall(&orig_aarch64_setuid, NZ_AARCH64_SETUID,
-			nz_hook_aarch64_setuid, native_sct);
-	replace_syscall(&orig_aarch64_setresuid, NZ_AARCH64_SETRESUID,
-			nz_hook_aarch64_setresuid, native_sct);
-
 #ifdef CONFIG_COMPAT
 	compat_sct = (uintptr_t *)kallsyms_lookup_name("compat_sys_call_table");
 	if (compat_sct)
 		replace_syscall(&orig_armeabi_prctl, NZ_ARMEABI_PRCTL,
 				nz_hook_armeabi_prctl, compat_sct);
 #endif
+
+	nz_info("prctl syscall hook installed (awaiting /data/adb/ksu/noz)\n");
+	return 0;
+}
+
+int nozygisk_runtime_hooks_activate(void)
+{
+	uintptr_t *native_sct;
+	struct nz_sym_patch_ctx exec_ctx;
+	int ret;
+
+	mutex_lock(&nz_hooks_activate_lock);
+	if (nz_hooks_activated) {
+		mutex_unlock(&nz_hooks_activate_lock);
+		return 0;
+	}
+
+	native_sct = (uintptr_t *)kallsyms_lookup_name("sys_call_table");
+	if (!native_sct) {
+		mutex_unlock(&nz_hooks_activate_lock);
+		return -ENOENT;
+	}
+
+	replace_syscall(&orig_aarch64_setreuid, NZ_AARCH64_SETREUID,
+			nz_hook_aarch64_setreuid, native_sct);
+	replace_syscall(&orig_aarch64_setuid, NZ_AARCH64_SETUID,
+			nz_hook_aarch64_setuid, native_sct);
+	replace_syscall(&orig_aarch64_setresuid, NZ_AARCH64_SETRESUID,
+			nz_hook_aarch64_setresuid, native_sct);
 
 	orig_setup_new_exec = (void *)kallsyms_lookup_name("setup_new_exec");
 	if (orig_setup_new_exec) {
@@ -342,6 +366,9 @@ int __init nozygisk_runtime_hooks_init(void)
 			nz_err("failed to patch do_exit->exit_signals: %d\n", ret);
 	}
 
-	nz_info("runtime syscall/branch hooks installed\n");
+	nz_hooks_activated = true;
+	mutex_unlock(&nz_hooks_activate_lock);
+
+	nz_info("runtime syscall/branch hooks activated\n");
 	return 0;
 }

@@ -173,6 +173,7 @@ void nozygisk_on_setuid_uids(uid_t old_uid, uid_t new_uid);
 
 /* runtime_hook.c */
 int nozygisk_runtime_hooks_init(void);
+int nozygisk_runtime_hooks_activate(void);
 
 /* injector.c */
 int nozygisk_schedule_injection(struct task_struct *tsk, bool is_64bit, bool is_tango);

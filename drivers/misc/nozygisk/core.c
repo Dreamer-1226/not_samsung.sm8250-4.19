@@ -562,7 +562,7 @@ int __init nozygisk_core_init(void)
 		return -ENOMEM;
 	}
 
-	nz_state.config_flags = NOZYGISK_CFG_ENABLED;
+	nz_state.config_flags = 0;
 	nz_state.manager_appid = (u32)-1;
 	nz_state.initialized = true;
 

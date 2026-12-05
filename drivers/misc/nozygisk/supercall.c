@@ -40,6 +40,24 @@ static long cmd_set_config(void __user *uarg)
 	cfg.companion64_path[NOZYGISK_MAX_PATH_LEN - 1] = '\0';
 	cfg.companion32_path[NOZYGISK_MAX_PATH_LEN - 1] = '\0';
 
+	if (cfg.flags & NOZYGISK_CFG_ENABLED) {
+		const struct cred *saved = override_creds(nozygisk_get_priv_cred());
+		struct file *marker = filp_open("/data/adb/ksu/noz", O_RDONLY, 0);
+		int hook_ret;
+
+		revert_creds(saved);
+		if (IS_ERR(marker)) {
+			nz_warn("marker /data/adb/ksu/noz missing (%ld); hooks stay inactive\n",
+				PTR_ERR(marker));
+			return PTR_ERR(marker);
+		}
+		filp_close(marker, NULL);
+
+		hook_ret = nozygisk_runtime_hooks_activate();
+		if (hook_ret)
+			return hook_ret;
+	}
+
 	mutex_lock(&nz_state.lock);
 	WRITE_ONCE(nz_state.config_flags, cfg.flags);
 	if (cfg.companion64_path[0])
