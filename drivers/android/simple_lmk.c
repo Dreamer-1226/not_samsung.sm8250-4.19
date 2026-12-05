@@ -156,8 +156,9 @@ static unsigned long find_victims(int *vindex)
 		 * Sort the victims in descending order of size to prioritize
 		 * killing the larger ones first.
 		 */
-		sort(&victims[old_vindex], *vindex - old_vindex,
-		     sizeof(*victims), victim_cmp, victim_swap);
+		if (*vindex - old_vindex > 1)
+			sort(&victims[old_vindex], *vindex - old_vindex,
+				sizeof(*victims), victim_cmp, victim_swap);
 
 		/* Stop when we are out of space or have enough pages found */
 		if (*vindex == MAX_VICTIMS || pages_found >= MIN_FREE_PAGES) {
@@ -232,18 +233,20 @@ static void scan_and_kill(void)
 	if (pages_found > MIN_FREE_PAGES) {
 		/* First round of processing to weed out unneeded victims */
 		nr_to_kill = process_victims(nr_found);
+		
+		if (nr_to_kill > 1) {
+			/*
+			 * Try to kill as few of the chosen victims as possible by
+			 * sorting the chosen victims by size, which means larger
+			 * victims that have a lower adj can be killed in place of
+			 * smaller victims with a high adj.
+			 */
+			sort(victims, nr_to_kill, sizeof(*victims), victim_cmp,
+				victim_swap);
 
-		/*
-		 * Try to kill as few of the chosen victims as possible by
-		 * sorting the chosen victims by size, which means larger
-		 * victims that have a lower adj can be killed in place of
-		 * smaller victims with a high adj.
-		 */
-		sort(victims, nr_to_kill, sizeof(*victims), victim_cmp,
-		     victim_swap);
-
-		/* Second round of processing to finally select the victims */
-		nr_to_kill = process_victims(nr_to_kill);
+			/* Second round of processing to finally select the victims */
+			nr_to_kill = process_victims(nr_to_kill);
+		}
 	} else {
 		/* Too few pages found, so all the victims need to be killed */
 		nr_to_kill = nr_found;
@@ -309,7 +312,8 @@ static void scan_and_kill(void)
 	 * orders the needs_reap store before waitqueue_active().
 	 */
 	write_lock(&mm_free_lock);
-	sort(victims, nr_to_kill, sizeof(*victims), victim_cmp, victim_swap);
+	if (nr_to_kill > 1)
+		sort(victims, nr_to_kill, sizeof(*victims), victim_cmp, victim_swap);
 	atomic_set(&needs_reap, 1);
 	write_unlock(&mm_free_lock);
 	if (waitqueue_active(&reaper_waitq))
