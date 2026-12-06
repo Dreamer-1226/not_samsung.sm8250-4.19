@@ -494,17 +494,6 @@ config STACKPROTECTOR_STRONG
 	  about 20% of all kernel functions, which increases the kernel code
 	  size by about 2%.
 
-config LTO
-	def_bool y
-
-config ARCH_SUPPORTS_LTO_CLANG
-	bool
-	help
-	  An architecture should select this option if it supports:
-	  - compiling with clang,
-	  - compiling inline assembly with clang's integrated assembler,
-	  - and linking with LLD.
-
 config ARCH_SUPPORTS_THINLTO
 	bool
 	help
@@ -516,20 +505,6 @@ config THINLTO
 	depends on LTO_CLANG && ARCH_SUPPORTS_THINLTO
 	help
 	  Use ThinLTO to speed up Link Time Optimization.
-
-config LTO_CLANG
-	bool "Use clang Link Time Optimization (LTO) (EXPERIMENTAL)"
-	depends on ARCH_SUPPORTS_LTO_CLANG
-	default y
-	select LTO
-	help
-          This option enables clang's Link Time Optimization (LTO), which allows
-          the compiler to optimize the kernel globally at link time. If you
-          enable this option, the compiler generates LLVM IR instead of object
-          files, and the actual compilation from IR occurs at the LTO link step,
-          which may take several minutes.
-
-          You must compile the kernel with clang and LLD.
 
 config CFI
 	bool
