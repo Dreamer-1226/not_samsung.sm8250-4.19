@@ -92,6 +92,33 @@ static int fts_resume(struct i2c_client *client);
 #endif
 int fts_systemreset(struct fts_ts_info *info, unsigned int msec);
 
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+static int fts_panel_state_notifier(struct notifier_block *nb,
+		unsigned long val, void *data)
+{
+	struct fts_ts_info *info = container_of(nb, struct fts_ts_info,
+			panel_notif);
+	struct panel_state_data *evdata = data;
+
+	if (val != PANEL_EVENT_STATE_CHANGED || !evdata)
+		return NOTIFY_DONE;
+
+	switch (evdata->state) {
+	case PANEL_ON:
+		fts_set_lowpowermode(info, TO_TOUCH_MODE);
+		break;
+	case PANEL_OFF:
+	case PANEL_LPM:
+		fts_set_lowpowermode(info, TO_LOWPOWER_MODE);
+		break;
+	default:
+		break;
+	}
+
+	return NOTIFY_OK;
+}
+#endif
+
 #if defined(CONFIG_INPUT_SEC_SECURE_TOUCH)
 static irqreturn_t fts_filter_interrupt(struct fts_ts_info *info);
 
@@ -3222,9 +3249,14 @@ static int fts_probe(struct i2c_client *client, const struct i2c_device_id *idp)
 #endif
 
 #if defined(CONFIG_DISPLAY_SAMSUNG)
-	if (is_aosp) {
-		info->panel_notif.notifier_call = fts_panel_state_notifier;
-		ss_panel_notifier_register(&info->panel_notif);
+	info->panel_notif.notifier_call = fts_panel_state_notifier;
+	retval = ss_panel_notifier_register(&info->panel_notif);
+	if (retval) {
+		input_err(true, &info->client->dev,
+				"%s: failed to register panel notifier (%d)\n",
+				__func__, retval);
+	} else {
+		info->panel_notif_registered = true;
 	}
 #endif
 	info->psy = power_supply_get_by_name("battery");
@@ -3264,8 +3296,10 @@ err_register_input_dev_proximity:
 	}
 err_register_input_pad:
 #if defined(CONFIG_DISPLAY_SAMSUNG)
-	if (is_aosp)
+	if (info->panel_notif_registered) {
 		ss_panel_notifier_unregister(&info->panel_notif);
+		info->panel_notif_registered = false;
+	}
 #endif
 	input_unregister_device(info->input_dev);
 	info->input_dev = NULL;
@@ -3372,8 +3406,10 @@ static int fts_remove(struct i2c_client *client)
 	info->input_dev = info->input_dev_touch;
 	input_mt_destroy_slots(info->input_dev);
 #if defined(CONFIG_DISPLAY_SAMSUNG)
-	if (is_aosp)
+	if (info->panel_notif_registered) {
 		ss_panel_notifier_unregister(&info->panel_notif);
+		info->panel_notif_registered = false;
+	}
 #endif
 	input_unregister_device(info->input_dev);
 	info->input_dev = NULL;

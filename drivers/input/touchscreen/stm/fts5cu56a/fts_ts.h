@@ -8,6 +8,10 @@
 #include <linux/proc_fs.h>
 #include <linux/power_supply.h>
 #include <linux/rom_notifier.h>
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+#include <linux/notifier.h>
+#include "../../../../../techpack/display/msm/samsung/ss_panel_notify.h"
+#endif
 
 #define TSP_TYPE_BUILTIN_FW		0
 #define TSP_TYPE_EXTERNAL_FW		1
@@ -1009,6 +1013,11 @@ struct fts_ts_info {
 	int rawcap_min;
 	int rawcap_min_tx;
 	int rawcap_min_rx;
+
+#if defined(CONFIG_DISPLAY_SAMSUNG)
+	struct notifier_block panel_notif;
+	bool panel_notif_registered;
+#endif
 
 	int (*stop_device)(struct fts_ts_info *info);
 	int (*start_device)(struct fts_ts_info *info);
