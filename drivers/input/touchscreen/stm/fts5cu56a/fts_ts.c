@@ -92,38 +92,6 @@ static int fts_resume(struct i2c_client *client);
 #endif
 int fts_systemreset(struct fts_ts_info *info, unsigned int msec);
 
-#if defined(CONFIG_DISPLAY_SAMSUNG)
-static int fts_panel_state_notifier(struct notifier_block *nb,
-	unsigned long val, void *data)
-{
-    struct panel_state_data *evdata = (struct panel_state_data *)data;
-    struct fts_ts_info *info = container_of(nb, struct fts_ts_info, panel_notif);
-    unsigned int panel_state;
-
-    if (val != PANEL_EVENT_STATE_CHANGED)
-    	return 0;
-
-    if(evdata)
-    	panel_state = evdata->state;
-    else
-        return 0;
-
-    switch (panel_state) {
-    case PANEL_ON:
-        fts_set_lowpowermode(info, TO_TOUCH_MODE);
-        break;
-    case PANEL_OFF:
-    case PANEL_LPM:
-        fts_set_lowpowermode(info, TO_LOWPOWER_MODE);
-        break;
-    default:
-        break;
-    }
-
-	return NOTIFY_OK;
-}
-#endif
-
 #if defined(CONFIG_INPUT_SEC_SECURE_TOUCH)
 static irqreturn_t fts_filter_interrupt(struct fts_ts_info *info);
 
